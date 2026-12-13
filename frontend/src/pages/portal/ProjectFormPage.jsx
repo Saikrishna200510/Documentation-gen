@@ -3,6 +3,29 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 
+const DEFAULT_CATEGORIES = [
+  { id: 1, name: 'Web & Cloud Computing' },
+  { id: 2, name: 'Artificial Intelligence & ML' },
+  { id: 3, name: 'Cybersecurity & Blockchain' },
+  { id: 4, name: 'IoT & Embedded Systems' },
+  { id: 5, name: 'Data Science & Analytics' },
+];
+
+const DEFAULT_TEMPLATES = [
+  {
+    id: 1,
+    name: 'Standard B.Tech / B.E. Final Year Report (21 Sections)',
+    university_format: 'JNTU / Anna / Autonomous Standard A4',
+    is_default: true,
+  },
+  {
+    id: 2,
+    name: 'M.Tech / Research Thesis Format',
+    university_format: 'Postgraduate Engineering A4',
+    is_default: false,
+  },
+];
+
 const EMPTY_FORM = {
   student_name: '',
   roll_number: '',
@@ -97,7 +120,28 @@ export default function ProjectFormPage() {
           }));
         }
       } catch (err) {
-        if (mounted) setError(err.response?.data?.message || 'Failed to load project form.');
+        if (mounted) {
+          setCategories(DEFAULT_CATEGORIES);
+          setTemplates(DEFAULT_TEMPLATES);
+          if (!isEdit) {
+            setForm((prev) => ({
+              ...prev,
+              student_name: prev.student_name || user?.student?.student_name || user?.name || '',
+              roll_number: prev.roll_number || user?.student?.roll_number || '',
+              college_name: prev.college_name || user?.student?.college_name || '',
+              department: prev.department || user?.student?.department_name || '',
+              university_name: prev.university_name || user?.student?.university_name || '',
+              academic_year: prev.academic_year || user?.student?.academic_year || '2025-2026',
+              category_id: prev.category_id || 1,
+              template_id: prev.template_id || 1,
+            }));
+          }
+          setError(
+            err.response?.data?.message ||
+              err.message ||
+              'Failed to load project metadata from backend API.'
+          );
+        }
       } finally {
         if (mounted) setLoading(false);
       }
@@ -172,7 +216,7 @@ export default function ProjectFormPage() {
       if (valErrors) {
         setError(Object.values(valErrors).flat().join(' '));
       } else {
-        setError(err.response?.data?.message || 'Unable to save project.');
+        setError(err.response?.data?.message || err.message || 'Unable to save project.');
       }
     } finally {
       setSaving(false);
