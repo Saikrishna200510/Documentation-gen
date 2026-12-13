@@ -71,9 +71,11 @@ class DocumentController extends Controller
                 'created_by' => $request->user()->id,
             ]);
 
+            $now = now();
+            $chapterRows = [];
             foreach ($template->chapters()->where('is_active', true)->orderBy('sort_order')->get() as $tplChapter) {
                 $rendered = DatabaseSeeder::renderPlaceholders($tplChapter->default_content_html, $project);
-                ProjectDocumentChapter::create([
+                $chapterRows[] = [
                     'project_document_id' => $doc->id,
                     'template_chapter_id' => $tplChapter->id,
                     'chapter_number' => $tplChapter->chapter_number,
@@ -83,8 +85,13 @@ class DocumentController extends Controller
                     'sort_order' => $tplChapter->sort_order,
                     'word_count' => str_word_count(strip_tags($rendered)),
                     'last_edited_by' => $request->user()->id,
-                    'last_autosaved_at' => now(),
-                ]);
+                    'last_autosaved_at' => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+            if (!empty($chapterRows)) {
+                ProjectDocumentChapter::insert($chapterRows);
             }
 
             if ($project->status === 'draft') {

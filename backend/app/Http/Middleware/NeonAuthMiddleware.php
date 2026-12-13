@@ -57,18 +57,18 @@ class NeonAuthMiddleware
         $provider = $claims['_auth_provider'] ?? 'neon_auth';
 
         if ($provider === 'local_jwt' && ctype_digit($sub)) {
-            return User::with(['role', 'student', 'staff', 'profile'])->find((int) $sub);
+            return User::with('role')->find((int) $sub);
         }
 
         $user = null;
         if ($sub !== '') {
-            $user = User::with(['role', 'student', 'staff', 'profile'])
+            $user = User::with('role')
                 ->where('neon_user_id', $sub)
                 ->first();
         }
 
         if (!$user && $email !== '') {
-            $user = User::with(['role', 'student', 'staff', 'profile'])
+            $user = User::with('role')
                 ->where('email', $email)
                 ->first();
             if ($user && $sub !== '' && !$user->neon_user_id) {
@@ -90,7 +90,7 @@ class NeonAuthMiddleware
                     'last_login_at' => now(),
                 ]);
                 UserProfile::create(['user_id' => $user->id]);
-                $user->load(['role', 'student', 'staff', 'profile']);
+                $user->load('role');
             }
         }
 

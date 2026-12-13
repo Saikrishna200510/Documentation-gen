@@ -89,17 +89,24 @@ class ProjectController extends Controller
                 'status' => 'draft',
             ]);
 
+            $now = now();
+            $memberRows = [];
             foreach ($members as $idx => $m) {
                 if (!empty($m['member_name'])) {
-                    ProjectMember::create([
+                    $memberRows[] = [
                         'project_id' => $project->id,
                         'member_name' => $m['member_name'],
                         'roll_number' => $m['roll_number'] ?? null,
                         'role_in_team' => $m['role_in_team'] ?? 'Team Member',
                         'email' => $m['email'] ?? null,
                         'sort_order' => $idx + 1,
-                    ]);
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
                 }
+            }
+            if (!empty($memberRows)) {
+                ProjectMember::insert($memberRows);
             }
 
             return $project;
