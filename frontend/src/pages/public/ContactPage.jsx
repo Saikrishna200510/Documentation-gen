@@ -47,7 +47,7 @@ export default function ContactPage() {
                   </tr>
                   <tr>
                     <th>Phone</th>
-                    <td>+91 54156872</td>
+                    <td>+91 9154156872</td>
                   </tr>
                   <tr>
                     <th>Office Hours</th>
