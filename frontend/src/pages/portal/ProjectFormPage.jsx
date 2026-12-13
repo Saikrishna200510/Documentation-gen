@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import api from '../../api/client';
+import api, { cachedGet } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
+import { PageLoader } from '../../components/SkeletonLoader';
 
 const DEFAULT_CATEGORIES = [
   { id: 1, name: 'Web & Cloud Computing' },
@@ -69,8 +70,8 @@ export default function ProjectFormPage() {
     async function loadData() {
       try {
         const [metaRes, projRes] = await Promise.all([
-          api.get('/projects/metadata'),
-          isEdit ? api.get(`/projects/${id}`) : Promise.resolve(null),
+          cachedGet('/projects/metadata', {}, 60000),
+          isEdit ? cachedGet(`/projects/${id}`, {}, 15000) : Promise.resolve(null),
         ]);
         if (!mounted) return;
         const meta = metaRes.data.data;
@@ -223,7 +224,7 @@ export default function ProjectFormPage() {
     }
   };
 
-  if (loading) return <div className="p-3">Loading project form...</div>;
+  if (loading) return <PageLoader label="Loading project creation form..." />;
 
   return (
     <div>

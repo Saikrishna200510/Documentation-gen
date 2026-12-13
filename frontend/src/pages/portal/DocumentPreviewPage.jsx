@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import api from '../../api/client';
+import api, { cachedGet } from '../../api/client';
+import { PageLoader } from '../../components/SkeletonLoader';
 
 export default function DocumentPreviewPage() {
   const { documentId } = useParams();
@@ -16,8 +17,8 @@ export default function DocumentPreviewPage() {
     async function load() {
       try {
         const [docRes, verRes] = await Promise.all([
-          api.get(`/documents/${documentId}`),
-          api.get(`/documents/${documentId}/versions`),
+          cachedGet(`/documents/${documentId}`, {}, 10000),
+          cachedGet(`/documents/${documentId}/versions`, {}, 10000),
         ]);
         if (!mounted) return;
         setDoc(docRes.data.data);
@@ -52,7 +53,11 @@ export default function DocumentPreviewPage() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-      setNotice(`Exported ${file.file_name} successfully.`);
+      setNotice(
+        res.data.reused
+          ? `Downloaded cached ${file.file_name} instantly (content unchanged).`
+          : `Exported ${file.file_name} successfully.`
+      );
     } catch (err) {
       setError(err.response?.data?.message || `Failed to export ${format.toUpperCase()}.`);
     } finally {
@@ -60,7 +65,7 @@ export default function DocumentPreviewPage() {
     }
   };
 
-  if (loading) return <div className="p-3">Loading A4 Document Preview...</div>;
+  if (loading) return <PageLoader label="Loading A4 Document Preview..." />;
   if (!doc) return <div className="alert alert-danger">{error || 'Document not found.'}</div>;
 
   return (

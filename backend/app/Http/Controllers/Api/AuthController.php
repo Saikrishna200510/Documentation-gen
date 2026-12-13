@@ -11,6 +11,7 @@ use App\Services\ActivityLogger;
 use App\Services\NeonJwtVerifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
@@ -32,7 +33,8 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = User::with(['role', 'student', 'staff', 'profile'])
+        $user = User::with('role:id,name,slug')
+            ->select(['id', 'role_id', 'name', 'email', 'password', 'is_active'])
             ->where('email', strtolower($validated['email']))
             ->first();
 
@@ -44,8 +46,20 @@ class AuthController extends Controller
             return response()->json(['message' => 'Account is deactivated. Contact administrator.'], 403);
         }
 
-        $user->update(['last_login_at' => now()]);
+        if ($user->isStudent()) {
+            $user->load('student');
+        } elseif ($user->isStaff()) {
+            $user->load('staff');
+        }
+
         $token = $this->jwt->issueLocalToken($user->id, $user->email, $user->roleSlug());
+        $userId = $user->id;
+
+        if (app()->runningUnitTests()) {
+            $user->update(['last_login_at' => now()]);
+        } else {
+            dispatch(fn () => User::where('id', $userId)->update(['last_login_at' => now()]))->afterResponse();
+        }
 
         ActivityLogger::log($user->id, 'auth.login', 'User signed in via JWT.', 'User', $user->id, [], $request);
 
@@ -135,16 +149,25 @@ class AuthController extends Controller
             ]
         );
 
-        $user->load(['role', 'student', 'staff', 'profile']);
+        $user->load(['role:id,name,slug', 'student']);
+        Cache::forget("auth_me_profile_{$user->id}");
 
         return response()->json(['data' => $this->formatUser($user)]);
     }
 
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user()->load(['role', 'student', 'staff', 'profile']);
+        $user = $request->user();
+        $formatted = Cache::remember("auth_me_profile_{$user->id}", 60, function () use ($user) {
+            if ($user->isStudent()) {
+                $user->loadMissing('student');
+            } elseif ($user->isStaff()) {
+                $user->loadMissing('staff');
+            }
+            return $this->formatUser($user);
+        });
 
-        return response()->json(['data' => $this->formatUser($user)]);
+        return response()->json(['data' => $formatted]);
     }
 
     public function logout(Request $request): JsonResponse

@@ -112,13 +112,16 @@ class DocGenApiTest extends TestCase
         $editRes->assertStatus(200);
         $this->withToken($studentToken)->getJson("/api/documents/{$docId}/versions")->assertStatus(200)->assertJsonCount(1, 'data');
 
-        // 4. Export DOCX
+        // 4. Export DOCX & verify reuse when content is unchanged
         $docxRes = $this->withToken($studentToken)->postJson("/api/documents/{$docId}/export", ['format' => 'docx']);
-        $docxRes->assertStatus(201);
+        $docxRes->assertStatus(201)->assertJsonPath('reused', false);
         $docxId = $docxRes->json('data.id');
         $docxPath = $docxRes->json('data.storage_path');
         Storage::disk('local')->assertExists($docxPath);
         $this->assertStringStartsWith('PK', Storage::disk('local')->get($docxPath)); // Valid OOXML ZIP
+
+        $docxReuseRes = $this->withToken($studentToken)->postJson("/api/documents/{$docId}/export", ['format' => 'docx']);
+        $docxReuseRes->assertStatus(201)->assertJsonPath('reused', true)->assertJsonPath('data.id', $docxId);
 
         // 5. Export PDF
         $pdfRes = $this->withToken($studentToken)->postJson("/api/documents/{$docId}/export", ['format' => 'pdf']);

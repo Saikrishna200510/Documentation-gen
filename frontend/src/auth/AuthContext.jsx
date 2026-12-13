@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import api from '../api/client';
-import { authClient, hasNeonAuthConfigured } from './neonAuthClient';
+import api, { cachedGet, invalidateApiCache } from '../api/client';
+import { getNeonAuthClient, hasNeonAuthConfigured } from './neonAuthClient';
 
 const AuthContext = createContext(null);
 
@@ -13,19 +13,19 @@ export function AuthProvider({ children }) {
       return null;
     }
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('sl_auth_token')));
 
   const syncWithBackendOrSession = useCallback(async (neonSessionUser = null) => {
     const token = localStorage.getItem('sl_auth_token');
     if (token) {
       try {
-        const res = await api.get('/auth/me');
+        const res = await cachedGet('/auth/me', {}, 30000);
         const profile = res.data.data;
         setUser(profile);
         localStorage.setItem('sl_user', JSON.stringify(profile));
         return profile;
       } catch {
-        // If backend is unreachable or token invalid, fall through to Neon session if present
+        // Fall through to Neon session if present
       }
     }
 
@@ -52,27 +52,39 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
+    const existingToken = localStorage.getItem('sl_auth_token');
+    const hasNeonHint = localStorage.getItem('sl_neon_session') === '1';
+
+    // Avoid loading @neon/auth on anonymous public page visits
+    if (!existingToken && !hasNeonHint) {
+      setLoading(false);
+      return null;
+    }
+
     setLoading(true);
     try {
-      const existingToken = localStorage.getItem('sl_auth_token');
       if (existingToken) {
         const synced = await syncWithBackendOrSession(null);
         if (synced) return synced;
       }
-      if (hasNeonAuthConfigured && authClient) {
-        const { data: sessionData } = await authClient.getSession();
-        if (sessionData?.user) {
-          try {
-            const { data: tokenData } = await authClient.token();
-            if (tokenData?.token) {
-              localStorage.setItem('sl_auth_token', tokenData.token);
+      if (hasNeonAuthConfigured) {
+        const authClient = await getNeonAuthClient();
+        if (authClient) {
+          const { data: sessionData } = await authClient.getSession();
+          if (sessionData?.user) {
+            try {
+              const { data: tokenData } = await authClient.token();
+              if (tokenData?.token) {
+                localStorage.setItem('sl_auth_token', tokenData.token);
+              }
+            } catch {
+              // Token extraction may be skipped while verification is pending
             }
-          } catch {
-            // Token extraction may not succeed if verification is pending
+            return await syncWithBackendOrSession(sessionData.user);
           }
-          return await syncWithBackendOrSession(sessionData.user);
         }
       }
+      localStorage.removeItem('sl_neon_session');
       return await syncWithBackendOrSession(null);
     } finally {
       setLoading(false);
@@ -87,36 +99,37 @@ export function AuthProvider({ children }) {
   }, [refreshProfile]);
 
   const login = async (email, password) => {
-    // 1. Try Neon Managed Better Auth sign-in first when configured
-    if (hasNeonAuthConfigured && authClient) {
-      try {
-        const { data, error } = await authClient.signIn.email({ email, password });
-        if (!error && data?.user) {
-          try {
-            const { data: tokenData } = await authClient.token();
-            const jwt = tokenData?.token || data?.token;
-            if (jwt) {
-              localStorage.setItem('sl_auth_token', jwt);
+    if (hasNeonAuthConfigured) {
+      const authClient = await getNeonAuthClient();
+      if (authClient) {
+        try {
+          const { data, error } = await authClient.signIn.email({ email, password });
+          if (!error && data?.user) {
+            localStorage.setItem('sl_neon_session', '1');
+            try {
+              const { data: tokenData } = await authClient.token();
+              const jwt = tokenData?.token || data?.token;
+              if (jwt) {
+                localStorage.setItem('sl_auth_token', jwt);
+              }
+            } catch {
+              // Continue with Neon Auth session
             }
-          } catch {
-            // Continue with Neon Auth session even if token extraction fails
+            return await syncWithBackendOrSession(data.user);
           }
-          return await syncWithBackendOrSession(data.user);
+          if (import.meta.env.VITE_ENABLE_DEV_AUTH === 'false') {
+            throw new Error(error?.message || 'Invalid email or password.');
+          }
+        } catch (neonErr) {
+          if (import.meta.env.VITE_ENABLE_DEV_AUTH === 'false') {
+            throw neonErr;
+          }
         }
-        if (import.meta.env.VITE_ENABLE_DEV_AUTH === 'false') {
-          throw new Error(error?.message || 'Invalid email or password.');
-        }
-      } catch (neonErr) {
-        if (import.meta.env.VITE_ENABLE_DEV_AUTH === 'false') {
-          throw neonErr;
-        }
+        await authClient.signOut().catch(() => {});
       }
     }
 
-    // 2. Backend JWT auth (Admin / Staff / local accounts)
-    if (hasNeonAuthConfigured && authClient) {
-      await authClient.signOut().catch(() => {});
-    }
+    localStorage.removeItem('sl_neon_session');
     const res = await api.post('/auth/login', { email, password });
     const loginPayload = res?.data?.data;
     if (!loginPayload?.token || !loginPayload?.user) {
@@ -125,46 +138,51 @@ export function AuthProvider({ children }) {
     const { token, user: loggedInUser } = loginPayload;
     localStorage.setItem('sl_auth_token', token);
     localStorage.setItem('sl_user', JSON.stringify(loggedInUser));
+    invalidateApiCache();
     setUser(loggedInUser);
     return loggedInUser;
   };
 
   const registerStudent = async (payload) => {
-    if (hasNeonAuthConfigured && authClient) {
-      const { data, error } = await authClient.signUp.email({
-        email: payload.email,
-        password: payload.password,
-        name: payload.name || payload.email.split('@')[0],
-      });
+    if (hasNeonAuthConfigured) {
+      const authClient = await getNeonAuthClient();
+      if (authClient) {
+        const { data, error } = await authClient.signUp.email({
+          email: payload.email,
+          password: payload.password,
+          name: payload.name || payload.email.split('@')[0],
+        });
 
-      if (error) {
-        throw new Error(error.message || 'Neon Auth sign-up failed.');
-      }
-
-      // Extract JWT and sync optional student academic metadata with Laravel if available
-      try {
-        const { data: tokenData } = await authClient.token();
-        const jwt = tokenData?.token || data?.token;
-        if (jwt) {
-          localStorage.setItem('sl_auth_token', jwt);
-          if (payload.roll_number && payload.college_name) {
-            const syncRes = await api.post('/auth/sync-profile', payload);
-            const profile = syncRes.data.data;
-            localStorage.setItem('sl_user', JSON.stringify(profile));
-            setUser(profile);
-            return { user: profile, emailVerificationRequired: !data?.user?.emailVerified };
-          }
+        if (error) {
+          throw new Error(error.message || 'Neon Auth sign-up failed.');
         }
-      } catch {
-        // Proceed cleanly with Neon Auth session even if Laravel backend isn't connected yet
-      }
 
-      const { data: sessionData } = await authClient.getSession();
-      const currentUser = await syncWithBackendOrSession(sessionData?.user || data?.user);
-      return {
-        user: currentUser,
-        emailVerificationRequired: Boolean(data?.user && !data.user.emailVerified),
-      };
+        localStorage.setItem('sl_neon_session', '1');
+
+        try {
+          const { data: tokenData } = await authClient.token();
+          const jwt = tokenData?.token || data?.token;
+          if (jwt) {
+            localStorage.setItem('sl_auth_token', jwt);
+            if (payload.roll_number && payload.college_name) {
+              const syncRes = await api.post('/auth/sync-profile', payload);
+              const profile = syncRes.data.data;
+              localStorage.setItem('sl_user', JSON.stringify(profile));
+              setUser(profile);
+              return { user: profile, emailVerificationRequired: !data?.user?.emailVerified };
+            }
+          }
+        } catch {
+          // Proceed cleanly with Neon Auth session
+        }
+
+        const { data: sessionData } = await authClient.getSession();
+        const currentUser = await syncWithBackendOrSession(sessionData?.user || data?.user);
+        return {
+          user: currentUser,
+          emailVerificationRequired: Boolean(data?.user && !data.user.emailVerified),
+        };
+      }
     }
 
     const res = await api.post('/auth/register', payload);
@@ -181,13 +199,16 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     try {
-      if (hasNeonAuthConfigured && authClient) {
-        await authClient.signOut().catch(() => {});
+      if (hasNeonAuthConfigured) {
+        const authClient = await getNeonAuthClient();
+        await authClient?.signOut().catch(() => {});
       }
       await api.post('/auth/logout').catch(() => {});
     } finally {
       localStorage.removeItem('sl_auth_token');
       localStorage.removeItem('sl_user');
+      localStorage.removeItem('sl_neon_session');
+      invalidateApiCache();
       setUser(null);
     }
   };

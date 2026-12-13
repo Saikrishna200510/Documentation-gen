@@ -12,25 +12,46 @@ use App\Models\Staff;
 use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class ProjectController extends Controller
 {
     public function metadata(): JsonResponse
     {
-        return response()->json([
-            'data' => [
-                'categories' => ProjectCategory::where('is_active', true)->orderBy('name')->get(),
-                'templates' => DocumentationTemplate::where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get(),
-                'staff' => Staff::with('user:id,name,email')->orderBy('employee_code')->get(),
-            ],
-        ]);
+        $data = Cache::remember('projects_metadata_v1', 180, function () {
+            return [
+                'categories' => ProjectCategory::where('is_active', true)
+                    ->select(['id', 'name'])
+                    ->orderBy('name')
+                    ->get()
+                    ->toArray(),
+                'templates' => DocumentationTemplate::where('is_active', true)
+                    ->select(['id', 'name', 'university_format', 'is_default'])
+                    ->orderByDesc('is_default')
+                    ->orderBy('name')
+                    ->get()
+                    ->toArray(),
+                'staff' => Staff::with('user:id,name,email')
+                    ->select(['id', 'user_id', 'employee_code', 'designation'])
+                    ->orderBy('employee_code')
+                    ->get()
+                    ->toArray(),
+            ];
+        });
+
+        return response()->json(['data' => $data]);
     }
 
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = Project::with(['latestDocument:id,project_id,title,status,current_version', 'category:id,name', 'template:id,name']);
+        $query = Project::with(['latestDocument:id,project_id,title,status,current_version', 'category:id,name', 'template:id,name'])
+            ->select([
+                'id', 'user_id', 'student_id', 'assigned_staff_id', 'category_id', 'template_id',
+                'student_name', 'roll_number', 'college_name', 'department', 'academic_year',
+                'project_title', 'project_domain', 'status', 'created_at', 'updated_at',
+            ]);
 
         // Students MUST only access their own projects
         if ($user->isStudent()) {
@@ -42,12 +63,13 @@ class ProjectController extends Controller
             });
         }
 
-        if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->where('project_title', 'like', "%{$search}%")
-                    ->orWhere('student_name', 'like', "%{$search}%")
-                    ->orWhere('roll_number', 'like', "%{$search}%")
-                    ->orWhere('department', 'like', "%{$search}%");
+        if ($search = strtolower(trim((string) $request->query('search', '')))) {
+            $like = "%{$search}%";
+            $query->where(function ($q) use ($like) {
+                $q->whereRaw('LOWER(project_title) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(student_name) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(roll_number) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(department) LIKE ?', [$like]);
             });
         }
 
@@ -111,6 +133,8 @@ class ProjectController extends Controller
 
             return $project;
         });
+
+        DashboardController::invalidateDashboardCaches($user->id);
 
         ActivityLogger::log(
             $user->id,
@@ -247,6 +271,8 @@ class ProjectController extends Controller
             'remarks' => $validated['remarks'] ?? null,
             'reviewed_at' => now(),
         ]);
+
+        DashboardController::invalidateDashboardCaches($project->user_id);
 
         ActivityLogger::log(
             $user->id,

@@ -11,10 +11,63 @@ const api = axios.create({
   timeout: 90000,
 });
 
+// Request deduplication & short-TTL in-memory GET cache
+const inFlightGets = new Map();
+const getCache = new Map();
+
+function buildCacheKey(url, params) {
+  const tokenHint = localStorage.getItem('sl_auth_token')?.slice(-12) || 'anon';
+  return `${tokenHint}:${url}:${JSON.stringify(params || {})}`;
+}
+
+export function invalidateApiCache(prefix = '') {
+  if (!prefix) {
+    getCache.clear();
+    return;
+  }
+  for (const key of getCache.keys()) {
+    if (key.includes(prefix)) {
+      getCache.delete(key);
+    }
+  }
+}
+
+export async function cachedGet(url, config = {}, ttlMs = 30000) {
+  const cacheKey = buildCacheKey(url, config.params);
+  const now = Date.now();
+  const hit = getCache.get(cacheKey);
+  if (hit && now - hit.ts < ttlMs) {
+    return hit.response;
+  }
+
+  if (inFlightGets.has(cacheKey)) {
+    return inFlightGets.get(cacheKey);
+  }
+
+  const promise = api
+    .get(url, config)
+    .then((resp) => {
+      if (ttlMs > 0) {
+        getCache.set(cacheKey, { ts: Date.now(), response: resp });
+      }
+      return resp;
+    })
+    .finally(() => {
+      inFlightGets.delete(cacheKey);
+    });
+
+  inFlightGets.set(cacheKey, promise);
+  return promise;
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('sl_auth_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (config.method && config.method.toLowerCase() !== 'get') {
+    // Invalidate relevant GET caches on mutations
+    invalidateApiCache();
   }
   return config;
 });
@@ -39,6 +92,7 @@ api.interceptors.response.use(
       if (localStorage.getItem('sl_auth_token')) {
         localStorage.removeItem('sl_auth_token');
         localStorage.removeItem('sl_user');
+        invalidateApiCache();
         if (!window.location.pathname.startsWith('/login')) {
           window.dispatchEvent(new Event('sl-auth-expired'));
         }

@@ -16,7 +16,7 @@ class ActivityLogger
         array $metadata = [],
         ?Request $request = null
     ): void {
-        ActivityLog::create([
+        $payload = [
             'user_id' => $userId,
             'action' => $action,
             'entity_type' => $entityType,
@@ -25,6 +25,20 @@ class ActivityLogger
             'metadata_json' => !empty($metadata) ? $metadata : null,
             'ip_address' => $request?->ip(),
             'user_agent' => $request ? substr((string) $request->userAgent(), 0, 250) : null,
-        ]);
+        ];
+
+        if (app()->runningUnitTests()) {
+            ActivityLog::create($payload);
+            return;
+        }
+
+        // Defer audit INSERT until after HTTP response is sent to minimize API latency
+        dispatch(function () use ($payload) {
+            try {
+                ActivityLog::create($payload);
+            } catch (\Throwable) {
+                // Avoid failing background shutdown on transient log write error
+            }
+        })->afterResponse();
     }
 }

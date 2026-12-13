@@ -1,26 +1,29 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import api from '../../api/client';
+import { cachedGet } from '../../api/client';
 import PaginationBar from '../../components/PaginationBar';
+import { TableSkeleton } from '../../components/SkeletonLoader';
+import useDebouncedValue from '../../hooks/useDebouncedValue';
 
 export default function ActivityLogsPage() {
   const [logs, setLogs] = useState([]);
   const [meta, setMeta] = useState(null);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/admin/activity-logs', {
-        params: { page, search: search || undefined },
-      });
+      const res = await cachedGet('/admin/activity-logs', {
+        params: { page, search: debouncedSearch || undefined },
+      }, 15000);
       setLogs(res.data.data || []);
       setMeta(res.data.meta || null);
     } finally {
       setLoading(false);
     }
-  }, [page, search]);
+  }, [page, debouncedSearch]);
 
   useEffect(() => {
     loadLogs();
@@ -43,12 +46,15 @@ export default function ActivityLogsPage() {
         />
       </div>
 
-      <div className="sl-panel">
-        <div className="sl-panel-header">Audit Trail</div>
-        <div className="sl-panel-body p-0 table-responsive">
-          {loading ? (
-            <div className="p-3">Loading logs...</div>
-          ) : (
+      {loading && logs.length === 0 ? (
+        <TableSkeleton rows={8} cols={6} />
+      ) : (
+        <div className="sl-panel">
+          <div className="sl-panel-header">
+            <span>Audit Trail</span>
+            {loading && <span className="small text-muted fw-normal">Updating...</span>}
+          </div>
+          <div className="sl-panel-body p-0 table-responsive">
             <table className="sl-table">
               <thead>
                 <tr>
@@ -73,14 +79,14 @@ export default function ActivityLogsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+          {meta && (
+            <div className="p-3 border-top">
+              <PaginationBar meta={meta} onPageChange={setPage} />
+            </div>
           )}
         </div>
-        {meta && (
-          <div className="p-3 border-top">
-            <PaginationBar meta={meta} onPageChange={setPage} />
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

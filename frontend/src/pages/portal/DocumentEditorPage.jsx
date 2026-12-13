@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import api from '../../api/client';
+import api, { cachedGet } from '../../api/client';
+import { PageLoader } from '../../components/SkeletonLoader';
 
 export default function DocumentEditorPage() {
   const { documentId } = useParams();
@@ -20,13 +21,16 @@ export default function DocumentEditorPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const activeChapter = chapters.find((c) => c.id === activeChapterId) || null;
+  const activeChapter = useMemo(
+    () => chapters.find((c) => c.id === activeChapterId) || null,
+    [chapters, activeChapterId]
+  );
 
   const loadDocument = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await api.get(`/documents/${documentId}`);
+      const res = await cachedGet(`/documents/${documentId}`, {}, 10000);
       const d = res.data.data;
       setDoc(d);
       setChapters(d.chapters || []);
@@ -150,7 +154,7 @@ export default function DocumentEditorPage() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       const url = res.data.data.url;
-      execFormat('insertHTML', `<p style="text-align:center;"><img src="${url}" alt="Figure" /></p>`);
+      execFormat('insertHTML', `<p style="text-align:center;"><img src="${url}" loading="lazy" alt="Figure" /></p>`);
       setNotice('Image uploaded and inserted into chapter.');
     } catch (err) {
       setError(err.response?.data?.message || 'Image upload failed (PNG/JPG/GIF max 5MB).');
@@ -193,7 +197,11 @@ export default function DocumentEditorPage() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(blobUrl);
-      setNotice(`Generated and downloaded ${fileData.file_name}`);
+      setNotice(
+        res.data.reused
+          ? `Downloaded cached ${fileData.file_name} (no document changes since last export)`
+          : `Generated and downloaded ${fileData.file_name}`
+      );
     } catch (err) {
       setError(err.response?.data?.message || `Failed to export ${type.toUpperCase()}.`);
     } finally {
@@ -201,7 +209,7 @@ export default function DocumentEditorPage() {
     }
   };
 
-  if (loading) return <div className="p-3">Loading Document Editor...</div>;
+  if (loading) return <PageLoader label="Loading A4 Document Editor..." />;
   if (!doc) return <div className="alert alert-danger m-3">{error || 'Document not found.'}</div>;
 
   return (

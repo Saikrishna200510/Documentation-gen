@@ -24,6 +24,10 @@ php artisan view:cache
 
 sudo chown -R www-data:www-data "$APP_DIR/storage" "$APP_DIR/bootstrap/cache"
 
+# Install PHP OPcache production tuning
+sudo cp ../deploy/php-opcache.ini /etc/php/8.3/fpm/conf.d/99-sl-opcache.ini
+sudo systemctl restart php8.3-fpm
+
 # Install Nginx and Supervisor configs
 sudo cp ../deploy/nginx-laravel.conf /etc/nginx/sites-available/sl-docgen-api
 sudo ln -sf /etc/nginx/sites-available/sl-docgen-api /etc/nginx/sites-enabled/sl-docgen-api

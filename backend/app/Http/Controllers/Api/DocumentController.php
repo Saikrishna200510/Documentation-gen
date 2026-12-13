@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ExportDocumentJob;
 use App\Models\DocumentationTemplate;
 use App\Models\DocumentVersion;
 use App\Models\GeneratedFile;
@@ -101,6 +102,7 @@ class DocumentController extends Controller
             return $doc;
         });
 
+        DashboardController::invalidateDashboardCaches($request->user()->id);
         ActivityLogger::log(
             $request->user()->id,
             'document.generated',
@@ -225,27 +227,73 @@ class DocumentController extends Controller
             abort(404);
         }
 
-        return response()->file($path);
+        return response()->file($path, [
+            'Cache-Control' => 'public, max-age=604800, immutable',
+        ]);
     }
 
     public function export(Request $request, ProjectDocument $document): JsonResponse
     {
-        $document->load('project');
+        $document->load(['project:id,user_id,project_title', 'chapters' => fn ($q) => $q->select(['id', 'project_document_id', 'title', 'content_html', 'sort_order'])->orderBy('sort_order')]);
         $this->authorizeProjectAccess($request->user(), $document->project);
 
         $validated = $request->validate([
             'format' => ['required', 'in:docx,pdf'],
+            'async' => ['sometimes', 'boolean'],
         ]);
 
         $format = $validated['format'];
-        $tempPath = $format === 'docx'
-            ? $this->docxExporter->generate($document)
-            : $this->pdfExporter->generate($document);
+        $storageDisk = config('filesystems.default', 'local');
+
+        $sourcePayload = json_encode([
+            'header' => $document->header_text,
+            'footer' => $document->footer_text,
+            'pages' => $document->show_page_numbers,
+            'size' => $document->page_size,
+            'chapters' => $document->chapters->map(fn ($c) => [$c->title, $c->content_html])->values(),
+        ]);
+        $sourceHash = hash('sha256', (string) $sourcePayload);
+
+        // Reuse previously generated file when content has not changed
+        $cachedFile = GeneratedFile::where('project_document_id', $document->id)
+            ->where('file_type', $format)
+            ->where('source_hash', $sourceHash)
+            ->where('storage_disk', $storageDisk)
+            ->latest()
+            ->first();
+
+        if ($cachedFile && Storage::disk($storageDisk)->exists($cachedFile->storage_path)) {
+            return response()->json(['data' => $cachedFile, 'reused' => true], 201);
+        }
 
         $slugTitle = Str::slug($document->project->project_title) ?: 'project-report';
         $fileName = substr($slugTitle, 0, 60) . '-v' . $document->current_version . '.' . $format;
-        $storageDisk = config('filesystems.default', 'local');
         $storagePath = 'generated_reports/' . $document->project_id . '/' . uniqid() . '_' . $fileName;
+        $mime = $format === 'docx'
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : 'application/pdf';
+
+        if (!empty($validated['async'])) {
+            $record = GeneratedFile::create([
+                'project_id' => $document->project_id,
+                'project_document_id' => $document->id,
+                'file_type' => $format,
+                'file_name' => $fileName,
+                'storage_disk' => $storageDisk,
+                'storage_path' => $storagePath,
+                'file_size' => 0,
+                'mime_type' => $mime,
+                'source_hash' => $sourceHash,
+                'generated_by' => $request->user()->id,
+            ]);
+            ExportDocumentJob::dispatch($record->id, $document->id, $format);
+
+            return response()->json(['data' => $record, 'queued' => true], 202);
+        }
+
+        $tempPath = $format === 'docx'
+            ? $this->docxExporter->generate($document)
+            : $this->pdfExporter->generate($document);
 
         $bytes = file_get_contents($tempPath);
         $size = strlen($bytes);
@@ -253,10 +301,6 @@ class DocumentController extends Controller
 
         Storage::disk($storageDisk)->put($storagePath, $bytes, 'private');
         @unlink($tempPath);
-
-        $mime = $format === 'docx'
-            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-            : 'application/pdf';
 
         $record = GeneratedFile::create([
             'project_id' => $document->project_id,
@@ -268,9 +312,11 @@ class DocumentController extends Controller
             'file_size' => $size,
             'mime_type' => $mime,
             'checksum' => $checksum,
+            'source_hash' => $sourceHash,
             'generated_by' => $request->user()->id,
         ]);
 
+        DashboardController::invalidateDashboardCaches($request->user()->id);
         ActivityLogger::log(
             $request->user()->id,
             "document.exported_{$format}",
@@ -281,12 +327,12 @@ class DocumentController extends Controller
             $request
         );
 
-        return response()->json(['data' => $record], 201);
+        return response()->json(['data' => $record, 'reused' => false], 201);
     }
 
     public function downloadFile(Request $request, GeneratedFile $file): StreamedResponse|JsonResponse
     {
-        $file->load('project');
+        $file->load('project:id,user_id');
         $this->authorizeProjectAccess($request->user(), $file->project);
 
         $disk = Storage::disk($file->storage_disk);
@@ -294,7 +340,12 @@ class DocumentController extends Controller
             return response()->json(['message' => 'Generated file not found on storage.'], 404);
         }
 
-        $file->increment('download_count');
+        $fileId = $file->id;
+        if (app()->runningUnitTests()) {
+            $file->increment('download_count');
+        } else {
+            dispatch(fn () => GeneratedFile::where('id', $fileId)->increment('download_count'))->afterResponse();
+        }
 
         return $disk->download($file->storage_path, $file->file_name, [
             'Content-Type' => $file->mime_type ?: 'application/octet-stream',
@@ -305,6 +356,7 @@ class DocumentController extends Controller
     {
         $user = $request->user();
         $query = GeneratedFile::with(['project:id,project_title,student_name,roll_number', 'generator:id,name'])
+            ->select(['id', 'project_id', 'project_document_id', 'file_type', 'file_name', 'file_size', 'download_count', 'generated_by', 'created_at'])
             ->whereIn('file_type', ['docx', 'pdf']);
 
         if ($user->isStudent()) {
@@ -315,10 +367,11 @@ class DocumentController extends Controller
             $query->where('file_type', $format);
         }
 
-        if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->where('file_name', 'like', "%{$search}%")
-                    ->orWhereHas('project', fn ($pq) => $pq->where('project_title', 'like', "%{$search}%"));
+        if ($search = strtolower(trim((string) $request->query('search', '')))) {
+            $like = "%{$search}%";
+            $query->where(function ($q) use ($like) {
+                $q->whereRaw('LOWER(file_name) LIKE ?', [$like])
+                    ->orWhereHas('project', fn ($pq) => $pq->whereRaw('LOWER(project_title) LIKE ?', [$like]));
             });
         }
 

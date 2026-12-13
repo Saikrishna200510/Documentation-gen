@@ -479,3 +479,15 @@ body {
   padding: 16px 0;
   border-top: 3px solid #1d5fa7;
 }
+
+/* Lightweight Skeleton Loaders */
+.sl-skeleton-line {
+  background-color: #dce3ec;
+  border-radius: 2px;
+  animation: slSkeletonPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes slSkeletonPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}

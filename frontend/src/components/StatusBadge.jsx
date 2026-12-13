@@ -14,7 +14,9 @@ const LABELS = {
   edited: 'Edited',
 };
 
-export default function StatusBadge({ status }) {
+function StatusBadge({ status }) {
   const key = (status || 'draft').toLowerCase();
   return <span className={`sl-badge sl-badge-${key}`}>{LABELS[key] || status}</span>;
 }
+
+export default React.memo(StatusBadge);

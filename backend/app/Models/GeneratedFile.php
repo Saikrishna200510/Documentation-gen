@@ -17,6 +17,7 @@ class GeneratedFile extends Model
         'file_size',
         'mime_type',
         'checksum',
+        'source_hash',
         'download_count',
         'generated_by',
         'expires_at',

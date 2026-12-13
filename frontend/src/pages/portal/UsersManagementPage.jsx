@@ -1,11 +1,14 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import api from '../../api/client';
+import api, { cachedGet } from '../../api/client';
 import PaginationBar from '../../components/PaginationBar';
+import { TableSkeleton } from '../../components/SkeletonLoader';
+import useDebouncedValue from '../../hooks/useDebouncedValue';
 
 export default function UsersManagementPage() {
   const [users, setUsers] = useState([]);
   const [meta, setMeta] = useState(null);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [roleFilter, setRoleFilter] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -26,13 +29,13 @@ export default function UsersManagementPage() {
   const loadUsers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/admin/users', {
+      const res = await cachedGet('/admin/users', {
         params: {
           page,
-          search: search || undefined,
+          search: debouncedSearch || undefined,
           role: roleFilter || undefined,
         },
-      });
+      }, 15000);
       setUsers(res.data.data || []);
       setMeta(res.data.meta || null);
     } catch (err) {
@@ -40,7 +43,7 @@ export default function UsersManagementPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, roleFilter]);
+  }, [page, debouncedSearch, roleFilter]);
 
   useEffect(() => {
     loadUsers();
@@ -204,8 +207,8 @@ export default function UsersManagementPage() {
           </div>
         </div>
         <div className="sl-panel-body p-0 table-responsive">
-          {loading ? (
-            <div className="p-3">Loading users...</div>
+          {loading && users.length === 0 ? (
+            <TableSkeleton rows={6} cols={7} />
           ) : (
             <table className="sl-table">
               <thead>

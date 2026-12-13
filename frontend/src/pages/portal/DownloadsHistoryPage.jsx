@@ -1,40 +1,45 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import api from '../../api/client';
+import api, { cachedGet } from '../../api/client';
 import PaginationBar from '../../components/PaginationBar';
+import { TableSkeleton } from '../../components/SkeletonLoader';
+import useDebouncedValue from '../../hooks/useDebouncedValue';
 
 export default function DownloadsHistoryPage() {
   const [files, setFiles] = useState([]);
   const [meta, setMeta] = useState(null);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [fileType, setFileType] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [downloadingId, setDownloadingId] = useState(null);
   const [error, setError] = useState('');
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/generated-files', {
+      const res = await cachedGet('/generated-files', {
         params: {
           page,
-          search: search || undefined,
+          search: debouncedSearch || undefined,
           file_type: fileType || undefined,
         },
-      });
+      }, 15000);
       setFiles(res.data.data || []);
       setMeta(res.data.meta || null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to load generated files.');
+      setError(err.response?.data?.message || err.message || 'Unable to load generated files.');
     } finally {
       setLoading(false);
     }
-  }, [page, search, fileType]);
+  }, [page, debouncedSearch, fileType]);
 
   useEffect(() => {
     loadFiles();
   }, [loadFiles]);
 
   const handleDownload = async (file) => {
+    setDownloadingId(file.id);
     try {
       const res = await api.get(`/generated-files/${file.id}/download`, { responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([res.data]));
@@ -45,9 +50,15 @@ export default function DownloadsHistoryPage() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-      loadFiles();
+      setFiles((prev) =>
+        prev.map((item) =>
+          item.id === file.id ? { ...item, download_count: (item.download_count || 0) + 1 } : item
+        )
+      );
     } catch (err) {
       setError(err.response?.data?.message || 'Download failed.');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -92,12 +103,15 @@ export default function DownloadsHistoryPage() {
 
       {error && <div className="alert alert-danger py-2 small">{error}</div>}
 
-      <div className="sl-panel">
-        <div className="sl-panel-header">Exported Files</div>
-        <div className="sl-panel-body p-0 table-responsive">
-          {loading ? (
-            <div className="p-3">Loading download history...</div>
-          ) : (
+      {loading && files.length === 0 ? (
+        <TableSkeleton rows={5} cols={6} />
+      ) : (
+        <div className="sl-panel">
+          <div className="sl-panel-header">
+            <span>Exported Files</span>
+            {loading && <span className="small text-muted fw-normal">Updating...</span>}
+          </div>
+          <div className="sl-panel-body p-0 table-responsive">
             <table className="sl-table">
               <thead>
                 <tr>
@@ -130,9 +144,10 @@ export default function DownloadsHistoryPage() {
                         <button
                           type="button"
                           className="btn btn-sm btn-primary"
+                          disabled={downloadingId === f.id}
                           onClick={() => handleDownload(f)}
                         >
-                          Download
+                          {downloadingId === f.id ? 'Downloading...' : 'Download'}
                         </button>
                       </td>
                     </tr>
@@ -140,14 +155,14 @@ export default function DownloadsHistoryPage() {
                 )}
               </tbody>
             </table>
+          </div>
+          {meta && (
+            <div className="p-3 border-top">
+              <PaginationBar meta={meta} onPageChange={setPage} />
+            </div>
           )}
         </div>
-        {meta && (
-          <div className="p-3 border-top">
-            <PaginationBar meta={meta} onPageChange={setPage} />
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

@@ -1,9 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import api from '../../api/client';
+import api, { cachedGet } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import StatusBadge from '../../components/StatusBadge';
 import PaginationBar from '../../components/PaginationBar';
+import { TableSkeleton } from '../../components/SkeletonLoader';
+import useDebouncedValue from '../../hooks/useDebouncedValue';
 
 export default function ProjectsListPage() {
   const { user } = useAuth();
@@ -12,32 +14,36 @@ export default function ProjectsListPage() {
   const [projects, setProjects] = useState([]);
   const [meta, setMeta] = useState(null);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 350);
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
 
-  const fetchProjects = useCallback(async () => {
+  const fetchProjects = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     setError('');
     try {
-      const res = await api.get('/projects', {
+      const config = {
         params: {
           page,
           per_page: 10,
-          search: search || undefined,
+          search: debouncedSearch || undefined,
           status: statusFilter || undefined,
         },
-      });
+      };
+      const res = forceRefresh
+        ? await api.get('/projects', config)
+        : await cachedGet('/projects', config, 15000);
       setProjects(res.data.data || []);
       setMeta(res.data.meta || null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to load projects.');
+      setError(err.response?.data?.message || err.message || 'Unable to load projects.');
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter]);
+  }, [page, debouncedSearch, statusFilter]);
 
   useEffect(() => {
     fetchProjects();
@@ -69,7 +75,10 @@ export default function ProjectsListPage() {
         status: actionStatus,
         remarks,
       });
-      await fetchProjects();
+      // Update single row status locally without forcing full-page skeleton reload
+      setProjects((prev) =>
+        prev.map((item) => (item.id === project.id ? { ...item, status: actionStatus } : item))
+      );
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to submit review.');
     } finally {
@@ -81,7 +90,9 @@ export default function ProjectsListPage() {
     setBusyId(project.id);
     try {
       await api.post(`/projects/${project.id}/submit`);
-      await fetchProjects();
+      setProjects((prev) =>
+        prev.map((item) => (item.id === project.id ? { ...item, status: 'submitted' } : item))
+      );
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to submit project.');
     } finally {
@@ -157,12 +168,15 @@ export default function ProjectsListPage() {
 
       {error && <div className="alert alert-danger py-2 small">{error}</div>}
 
-      <div className="sl-panel">
-        <div className="sl-panel-header">Projects Table</div>
-        <div className="sl-panel-body p-0 table-responsive">
-          {loading ? (
-            <div className="p-3">Loading projects...</div>
-          ) : (
+      {loading && projects.length === 0 ? (
+        <TableSkeleton rows={6} cols={6} />
+      ) : (
+        <div className="sl-panel">
+          <div className="sl-panel-header">
+            <span>Projects Table</span>
+            {loading && <span className="small text-muted fw-normal">Updating...</span>}
+          </div>
+          <div className="sl-panel-body p-0 table-responsive">
             <table className="sl-table">
               <thead>
                 <tr>
@@ -267,14 +281,14 @@ export default function ProjectsListPage() {
                 )}
               </tbody>
             </table>
+          </div>
+          {meta && (
+            <div className="p-3 border-top">
+              <PaginationBar meta={meta} onPageChange={setPage} />
+            </div>
           )}
         </div>
-        {meta && (
-          <div className="p-3 border-top">
-            <PaginationBar meta={meta} onPageChange={setPage} />
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }

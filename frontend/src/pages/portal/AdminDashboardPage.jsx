@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../../api/client';
+import { cachedGet } from '../../api/client';
 import StatusBadge from '../../components/StatusBadge';
+import { DashboardSkeleton } from '../../components/SkeletonLoader';
 
 export default function AdminDashboardPage() {
   const [data, setData] = useState(null);
@@ -10,24 +11,26 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     let mounted = true;
-    api
-      .get('/dashboard/admin')
+    cachedGet('/dashboard/admin', {}, 25000)
       .then((res) => mounted && setData(res.data.data))
-      .catch((err) => mounted && setError(err.response?.data?.message || 'Failed to load dashboard.'))
+      .catch((err) => mounted && setError(err.response?.data?.message || err.message || 'Failed to load dashboard.'))
       .finally(() => mounted && setLoading(false));
     return () => {
       mounted = false;
     };
   }, []);
 
-  if (loading) return <div className="p-3">Loading Admin Dashboard...</div>;
-  if (error) return <div className="alert alert-danger m-3">{error}</div>;
-
-  const stats = data.stats || {};
-  const statusMap = data.status_breakdown || {};
+  const stats = useMemo(() => data?.stats || {}, [data]);
+  const statusMap = useMemo(() => data?.status_breakdown || {}, [data]);
   const totalProj = Math.max(stats.total_projects || 1, 1);
-  const deptRows = data.department_breakdown || [];
-  const maxDept = Math.max(...deptRows.map((d) => Number(d.count || 0)), 1);
+  const deptRows = useMemo(() => data?.department_breakdown || [], [data]);
+  const maxDept = useMemo(
+    () => Math.max(...deptRows.map((d) => Number(d.count || 0)), 1),
+    [deptRows]
+  );
+
+  if (loading && !data) return <DashboardSkeleton cards={5} rows={6} />;
+  if (error && !data) return <div className="alert alert-danger m-3">{error}</div>;
 
   return (
     <div>
@@ -43,7 +46,7 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Key Metrics */}
+      {/* Key Metrics (Primary Summary) */}
       <div className="row g-3 mb-3">
         <div className="col-6 col-md-4 col-xl">
           <div className="sl-stat-box">
@@ -77,7 +80,7 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Basic Academic Charts (Traditional Bar Charts) */}
+      {/* Basic Academic Charts */}
       <div className="row g-3 mb-3">
         <div className="col-lg-6">
           <div className="sl-panel h-100">
@@ -126,10 +129,7 @@ export default function AdminDashboardPage() {
                         <span>{d.count} project(s)</span>
                       </div>
                       <div className="progress" style={{ height: 14, borderRadius: 0 }}>
-                        <div
-                          className="progress-bar bg-success"
-                          style={{ width: `${pct}%` }}
-                        />
+                        <div className="progress-bar bg-success" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
                   );
@@ -160,7 +160,7 @@ export default function AdminDashboardPage() {
               </tr>
             </thead>
             <tbody>
-              {(data.pending_queue || []).length === 0 ? (
+              {(data?.pending_queue || []).length === 0 ? (
                 <tr>
                   <td colSpan="5" className="text-center text-muted py-3">
                     No pending approvals right now.
@@ -209,7 +209,7 @@ export default function AdminDashboardPage() {
               </tr>
             </thead>
             <tbody>
-              {(data.recent_activities || []).map((log) => (
+              {(data?.recent_activities || []).map((log) => (
                 <tr key={log.id}>
                   <td className="small text-nowrap">
                     {new Date(log.created_at).toLocaleString()}

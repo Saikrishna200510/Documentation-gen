@@ -7,14 +7,19 @@ use App\Models\ContactInquiry;
 use App\Models\SystemSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class PublicController extends Controller
 {
     public function settings(): JsonResponse
     {
-        $items = SystemSetting::where('is_public', true)->get()->mapWithKeys(
-            fn (SystemSetting $s) => [$s->setting_key => $s->setting_value]
-        );
+        $items = Cache::remember('public_settings_v1', 300, function () {
+            return SystemSetting::where('is_public', true)
+                ->select(['setting_key', 'setting_value'])
+                ->get()
+                ->mapWithKeys(fn (SystemSetting $s) => [$s->setting_key => $s->setting_value])
+                ->toArray();
+        });
 
         return response()->json(['data' => $items]);
     }

@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function BrandLogo({ compact = false }) {
+function BrandLogo({ compact = false }) {
   return (
     <div className="d-inline-flex align-items-center gap-2">
       <div
@@ -34,3 +34,5 @@ export default function BrandLogo({ compact = false }) {
     </div>
   );
 }
+
+export default React.memo(BrandLogo);

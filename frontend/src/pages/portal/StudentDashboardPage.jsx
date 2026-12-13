@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../../api/client';
+import { cachedGet } from '../../api/client';
 import StatusBadge from '../../components/StatusBadge';
+import { DashboardSkeleton } from '../../components/SkeletonLoader';
 
 export default function StudentDashboardPage() {
   const [data, setData] = useState(null);
@@ -10,20 +11,19 @@ export default function StudentDashboardPage() {
 
   useEffect(() => {
     let mounted = true;
-    api
-      .get('/dashboard/student')
+    cachedGet('/dashboard/student', {}, 20000)
       .then((res) => mounted && setData(res.data.data))
-      .catch((err) => mounted && setError(err.response?.data?.message || 'Failed to load student dashboard.'))
+      .catch((err) => mounted && setError(err.response?.data?.message || err.message || 'Failed to load student dashboard.'))
       .finally(() => mounted && setLoading(false));
     return () => {
       mounted = false;
     };
   }, []);
 
-  if (loading) return <div className="p-3">Loading Student Dashboard...</div>;
-  if (error) return <div className="alert alert-danger m-3">{error}</div>;
+  if (loading && !data) return <DashboardSkeleton cards={4} rows={4} />;
+  if (error && !data) return <div className="alert alert-danger m-3">{error}</div>;
 
-  const stats = data.stats || {};
+  const stats = data?.stats || {};
 
   return (
     <div>
@@ -80,7 +80,7 @@ export default function StudentDashboardPage() {
               </tr>
             </thead>
             <tbody>
-              {(data.projects || []).length === 0 ? (
+              {(data?.projects || []).length === 0 ? (
                 <tr>
                   <td colSpan="5" className="text-center py-3 text-muted">
                     No projects created yet. Click "+ Create New Project" above.

@@ -1,12 +1,16 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 
-export default function PaginationBar({ meta, onPageChange }) {
+function PaginationBar({ meta, onPageChange }) {
+  const pages = useMemo(() => {
+    if (!meta || meta.last_page <= 1) return [];
+    const list = [];
+    for (let i = 1; i <= meta.last_page; i += 1) {
+      list.push(i);
+    }
+    return list;
+  }, [meta]);
+
   if (!meta || meta.last_page <= 1) return null;
-
-  const pages = [];
-  for (let i = 1; i <= meta.last_page; i += 1) {
-    pages.push(i);
-  }
 
   return (
     <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
@@ -47,3 +51,5 @@ export default function PaginationBar({ meta, onPageChange }) {
     </div>
   );
 }
+
+export default React.memo(PaginationBar);

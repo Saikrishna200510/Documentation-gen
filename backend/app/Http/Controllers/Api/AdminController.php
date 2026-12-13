@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\NeonAuthMiddleware;
 use App\Models\ActivityLog;
 use App\Models\College;
 use App\Models\Department;
@@ -18,6 +19,7 @@ use App\Models\UserProfile;
 use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -30,9 +32,10 @@ class AdminController extends Controller
         if ($role = $request->query('role')) {
             $query->whereHas('role', fn ($q) => $q->where('slug', $role));
         }
-        if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%");
+        if ($search = strtolower(trim((string) $request->query('search', '')))) {
+            $like = "%{$search}%";
+            $query->where(function ($q) use ($like) {
+                $q->whereRaw('LOWER(name) LIKE ?', [$like])->orWhereRaw('LOWER(email) LIKE ?', [$like]);
             });
         }
         $perPage = min(max((int) $request->query('per_page', 12), 1), 50);
@@ -111,6 +114,9 @@ class AdminController extends Controller
         }
 
         $user->update(['is_active' => !$user->is_active]);
+        NeonAuthMiddleware::forgetUserCache($user);
+        Cache::forget("auth_me_profile_{$user->id}");
+        DashboardController::invalidateDashboardCaches($user->id);
         ActivityLogger::log(
             $request->user()->id,
             'user.status_changed',
@@ -143,6 +149,7 @@ class AdminController extends Controller
             'description' => $validated['description'] ?? null,
             'is_active' => true,
         ]);
+        Cache::forget('projects_metadata_v1');
 
         return response()->json(['data' => $cat], 201);
     }
@@ -150,6 +157,7 @@ class AdminController extends Controller
     public function deleteCategory(ProjectCategory $category): JsonResponse
     {
         $category->delete();
+        Cache::forget('projects_metadata_v1');
 
         return response()->json(['message' => 'Category removed.']);
     }
@@ -157,12 +165,18 @@ class AdminController extends Controller
     // Templates & Chapters (Add, Remove, Rename, Reorder)
     public function templates(): JsonResponse
     {
-        return response()->json([
-            'data' => DocumentationTemplate::with(['chapters' => fn ($q) => $q->orderBy('sort_order')])
+        $templates = Cache::remember('admin_templates_v1', 120, function () {
+            return DocumentationTemplate::with([
+                'chapters' => fn ($q) => $q->select(['id', 'template_id', 'chapter_number', 'title', 'chapter_type', 'sort_order', 'is_active'])->orderBy('sort_order'),
+            ])
+                ->select(['id', 'name', 'slug', 'university_format', 'is_default', 'is_active'])
                 ->orderByDesc('is_default')
                 ->orderBy('name')
-                ->get(),
-        ]);
+                ->get()
+                ->toArray();
+        });
+
+        return response()->json(['data' => $templates]);
     }
 
     public function storeTemplate(Request $request): JsonResponse
@@ -183,8 +197,10 @@ class AdminController extends Controller
                 'created_by' => $request->user()->id,
             ]);
 
+            $now = now();
+            $rows = [];
             foreach (\Database\Seeders\DatabaseSeeder::predefinedChaptersDefinition() as $idx => $ch) {
-                DocumentationChapter::create([
+                $rows[] = [
                     'template_id' => $tpl->id,
                     'chapter_number' => $idx + 1,
                     'title' => $ch['title'],
@@ -193,11 +209,19 @@ class AdminController extends Controller
                     'default_content_html' => $ch['html'],
                     'instructions' => $ch['instructions'],
                     'sort_order' => $idx + 1,
-                ]);
+                    'is_required' => true,
+                    'is_active' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
             }
+            DocumentationChapter::insert($rows);
 
             return $tpl;
         });
+
+        Cache::forget('admin_templates_v1');
+        Cache::forget('projects_metadata_v1');
 
         return response()->json(['data' => $tpl->load('chapters')], 201);
     }
@@ -225,6 +249,8 @@ class AdminController extends Controller
             'sort_order' => $maxOrder + 1,
         ]);
 
+        Cache::forget('admin_templates_v1');
+
         return response()->json(['data' => $ch], 201);
     }
 
@@ -240,6 +266,7 @@ class AdminController extends Controller
             ...$validated,
             'slug' => Str::slug($validated['title']),
         ]);
+        Cache::forget('admin_templates_v1');
 
         return response()->json(['data' => $chapter->fresh()]);
     }
@@ -253,6 +280,7 @@ class AdminController extends Controller
         foreach ($remaining as $idx => $item) {
             $item->update(['sort_order' => $idx + 1, 'chapter_number' => $idx + 1]);
         }
+        Cache::forget('admin_templates_v1');
 
         return response()->json(['message' => 'Chapter deleted and sequence re-indexed.']);
     }
@@ -271,6 +299,7 @@ class AdminController extends Controller
                     ->update(['sort_order' => $idx + 1, 'chapter_number' => $idx + 1]);
             }
         });
+        Cache::forget('admin_templates_v1');
 
         return response()->json(['data' => $template->chapters()->get()]);
     }
@@ -312,10 +341,12 @@ class AdminController extends Controller
     // Activity Logs
     public function activityLogs(Request $request): JsonResponse
     {
-        $query = ActivityLog::with('user:id,name,email');
-        if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->where('action', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%");
+        $query = ActivityLog::with('user:id,name,email')
+            ->select(['id', 'user_id', 'action', 'entity_type', 'description', 'ip_address', 'created_at']);
+        if ($search = strtolower(trim((string) $request->query('search', '')))) {
+            $like = "%{$search}%";
+            $query->where(function ($q) use ($like) {
+                $q->whereRaw('LOWER(action) LIKE ?', [$like])->orWhereRaw('LOWER(description) LIKE ?', [$like]);
             });
         }
         $perPage = min(max((int) $request->query('per_page', 15), 1), 50);
@@ -352,6 +383,8 @@ class AdminController extends Controller
                 ['setting_value' => $item['setting_value'], 'updated_by' => $request->user()->id]
             );
         }
+
+        Cache::forget('public_settings_v1');
 
         ActivityLogger::log($request->user()->id, 'settings.updated', 'Updated SL IT Solutions system settings.', 'SystemSetting', null, [], $request);
 

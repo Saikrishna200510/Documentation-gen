@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api from '../../api/client';
+import { cachedGet } from '../../api/client';
 import StatusBadge from '../../components/StatusBadge';
+import { DashboardSkeleton } from '../../components/SkeletonLoader';
 
 export default function StaffDashboardPage() {
   const [data, setData] = useState(null);
@@ -10,20 +11,19 @@ export default function StaffDashboardPage() {
 
   useEffect(() => {
     let mounted = true;
-    api
-      .get('/dashboard/staff')
+    cachedGet('/dashboard/staff', {}, 20000)
       .then((res) => mounted && setData(res.data.data))
-      .catch((err) => mounted && setError(err.response?.data?.message || 'Failed to load staff dashboard.'))
+      .catch((err) => mounted && setError(err.response?.data?.message || err.message || 'Failed to load staff dashboard.'))
       .finally(() => mounted && setLoading(false));
     return () => {
       mounted = false;
     };
   }, []);
 
-  if (loading) return <div className="p-3">Loading Staff Dashboard...</div>;
-  if (error) return <div className="alert alert-danger m-3">{error}</div>;
+  if (loading && !data) return <DashboardSkeleton cards={3} rows={5} />;
+  if (error && !data) return <div className="alert alert-danger m-3">{error}</div>;
 
-  const stats = data.stats || {};
+  const stats = data?.stats || {};
 
   return (
     <div>
@@ -73,7 +73,7 @@ export default function StaffDashboardPage() {
               </tr>
             </thead>
             <tbody>
-              {(data.projects || []).map((p) => (
+              {(data?.projects || []).map((p) => (
                 <tr key={p.id}>
                   <td className="fw-bold">{p.project_title}</td>
                   <td>
