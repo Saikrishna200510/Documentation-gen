@@ -1,0 +1,13 @@
+{
+  "name": "documentation-gen",
+  "deploy": {
+    "install": "cd frontend && npm ci",
+    "build": "cd frontend && npm run build",
+    "output_directory": "frontend/dist"
+  },
+  "spa_fallback": "/index.html",
+  "env": {
+    "preview": {},
+    "production": {}
+  }
+}
