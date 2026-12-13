@@ -47,21 +47,6 @@ export default function LoginPage() {
     }
   };
 
-  const handleQuickDemo = async (demoEmail, demoPassword) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError('');
-    setSubmitting(true);
-    try {
-      const user = await login(demoEmail, demoPassword, 'dev');
-      redirectForRole(user.role);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Demo login failed. Ensure database is seeded.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
@@ -113,78 +98,42 @@ export default function LoginPage() {
             </ul>
 
             <div className="alert alert-info py-2 small mb-3">
-              <strong>Identity Provider:</strong>{' '}
+              <strong>SL IT Solutions Portal:</strong>{' '}
               {hasLiveNeonAuth
-                ? 'Neon Auth (JWKS JWT Verification Active)'
-                : 'Neon Auth Compatible JWT Verification (Local Dev / Demo Mode Active)'}
+                ? 'Neon Auth JWKS Authentication Active'
+                : 'Secure JWT Role-Based Portal Login'}
             </div>
 
             {error && <div className="alert alert-danger py-2 small">{error}</div>}
 
             {mode === 'login' ? (
-              <>
-                <form onSubmit={handleLogin}>
-                  <div className="mb-3">
-                    <label className="form-label">Email Address</label>
-                    <input
-                      type="email"
-                      className="form-control"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="user@slitsolutions.in"
-                    />
-                  </div>
-                  <div className="mb-3">
-                    <label className="form-label">Password</label>
-                    <input
-                      type="password"
-                      className="form-control"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter password"
-                    />
-                  </div>
-                  <button type="submit" className="btn btn-primary w-100" disabled={submitting}>
-                    {submitting ? 'Signing In...' : 'Sign In'}
-                  </button>
-                </form>
-
-                {import.meta.env.VITE_ENABLE_DEV_AUTH !== 'false' && (
-                  <div className="sl-section-grey mt-3">
-                    <div className="fw-bold small mb-2">
-                      Demonstration Accounts (Seeded Sample Users):
-                    </div>
-                    <div className="d-flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-primary"
-                        disabled={submitting}
-                        onClick={() => handleQuickDemo('admin@slitsolutions.in', 'Admin@12345')}
-                      >
-                        Super Admin Demo
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-primary"
-                        disabled={submitting}
-                        onClick={() => handleQuickDemo('staff@slitsolutions.in', 'Staff@12345')}
-                      >
-                        Staff Demo
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-primary"
-                        disabled={submitting}
-                        onClick={() => handleQuickDemo('student@slitsolutions.in', 'Student@12345')}
-                      >
-                        Student Demo
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
+              <form onSubmit={handleLogin}>
+                <div className="mb-3">
+                  <label className="form-label">Email Address</label>
+                  <input
+                    type="email"
+                    className="form-control"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter your registered email"
+                  />
+                </div>
+                <div className="mb-3">
+                  <label className="form-label">Password</label>
+                  <input
+                    type="password"
+                    className="form-control"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter password"
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary w-100" disabled={submitting}>
+                  {submitting ? 'Signing In...' : 'Sign In'}
+                </button>
+              </form>
             ) : (
               <form onSubmit={handleRegister}>
                 <div className="row g-2">

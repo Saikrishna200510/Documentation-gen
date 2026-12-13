@@ -76,7 +76,7 @@ class DatabaseSeeder extends Seeder
         );
         UserProfile::firstOrCreate(
             ['user_id' => $adminUser->id],
-            ['phone' => '+91 98765 43210', 'organization' => 'SL IT Solutions']
+            ['phone' => '+91 54156872', 'organization' => 'SL IT Solutions']
         );
 
         $staffUser = User::firstOrCreate(
@@ -362,8 +362,8 @@ class DatabaseSeeder extends Seeder
         $settings = [
             ['setting_key' => 'company_name', 'setting_value' => 'SL IT Solutions', 'setting_group' => 'company', 'description' => 'Official company brand name', 'is_public' => true],
             ['setting_key' => 'product_name', 'setting_value' => 'SL Project Documentation Generator', 'setting_group' => 'company', 'description' => 'Platform display name', 'is_public' => true],
-            ['setting_key' => 'company_email', 'setting_value' => 'support@slitsolutions.in', 'setting_group' => 'company', 'description' => 'Official support email', 'is_public' => true],
-            ['setting_key' => 'company_phone', 'setting_value' => '+91 98765 43210', 'setting_group' => 'company', 'description' => 'Support phone number', 'is_public' => true],
+            ['setting_key' => 'company_email', 'setting_value' => 'doc@slitsolutions.in', 'setting_group' => 'company', 'description' => 'Official support email', 'is_public' => true],
+            ['setting_key' => 'company_phone', 'setting_value' => '+91 54156872', 'setting_group' => 'company', 'description' => 'Support phone number', 'is_public' => true],
             ['setting_key' => 'company_address', 'setting_value' => 'SL IT Solutions Tower, Madhapur, Hyderabad, Telangana', 'setting_group' => 'company', 'description' => 'Office address', 'is_public' => true],
             ['setting_key' => 'document_footer_brand', 'setting_value' => 'SL IT Solutions — Final Year Project Documentation', 'setting_group' => 'formatting', 'description' => 'Default footer branding on DOCX & PDF', 'is_public' => false],
             [

@@ -43,11 +43,11 @@ export default function ContactPage() {
                 <tbody>
                   <tr>
                     <th>Email</th>
-                    <td>support@slitsolutions.in</td>
+                    <td>doc@slitsolutions.in</td>
                   </tr>
                   <tr>
                     <th>Phone</th>
-                    <td>+91 98765 43210</td>
+                    <td>+91 54156872</td>
                   </tr>
                   <tr>
                     <th>Office Hours</th>
