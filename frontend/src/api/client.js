@@ -20,10 +20,22 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (
+      response.config?.responseType !== 'blob' &&
+      typeof response.data === 'string' &&
+      response.data.trim().startsWith('<')
+    ) {
+      return Promise.reject(
+        new Error(
+          'Backend API is not connected to this deployment (received HTML instead of JSON). Configure VITE_API_BASE_URL to your Laravel API URL.'
+        )
+      );
+    }
+    return response;
+  },
   (error) => {
     if (error.response && error.response.status === 401) {
-      // Clear stale token if server rejected JWT
       if (localStorage.getItem('sl_auth_token')) {
         localStorage.removeItem('sl_auth_token');
         localStorage.removeItem('sl_user');

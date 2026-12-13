@@ -86,10 +86,14 @@ export function AuthProvider({ children }) {
     if (hasNeonAuthConfigured && authClient) {
       const { data, error } = await authClient.signIn.email({ email, password });
       if (!error && data?.user) {
-        const { data: tokenData } = await authClient.token();
-        const jwt = tokenData?.token || data?.token;
-        if (jwt) {
-          localStorage.setItem('sl_auth_token', jwt);
+        try {
+          const { data: tokenData } = await authClient.token();
+          const jwt = tokenData?.token || data?.token;
+          if (jwt) {
+            localStorage.setItem('sl_auth_token', jwt);
+          }
+        } catch {
+          // Continue with Neon Auth session even if token extraction fails
         }
         return await syncWithBackendOrSession(data.user);
       }
@@ -101,7 +105,11 @@ export function AuthProvider({ children }) {
 
     // 2. Backend JWT auth (Admin / Staff / local accounts)
     const res = await api.post('/auth/login', { email, password });
-    const { token, user: loggedInUser } = res.data.data;
+    const loginPayload = res?.data?.data;
+    if (!loginPayload?.token || !loginPayload?.user) {
+      throw new Error('Invalid login response from backend API.');
+    }
+    const { token, user: loggedInUser } = loginPayload;
     localStorage.setItem('sl_auth_token', token);
     localStorage.setItem('sl_user', JSON.stringify(loggedInUser));
     setUser(loggedInUser);
@@ -147,7 +155,11 @@ export function AuthProvider({ children }) {
     }
 
     const res = await api.post('/auth/register', payload);
-    const { token, user: registeredUser } = res.data.data;
+    const regPayload = res?.data?.data;
+    if (!regPayload?.token || !regPayload?.user) {
+      throw new Error('Registration endpoint returned an unexpected response.');
+    }
+    const { token, user: registeredUser } = regPayload;
     localStorage.setItem('sl_auth_token', token);
     localStorage.setItem('sl_user', JSON.stringify(registeredUser));
     setUser(registeredUser);
