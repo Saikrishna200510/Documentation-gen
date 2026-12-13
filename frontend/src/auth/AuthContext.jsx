@@ -54,6 +54,11 @@ export function AuthProvider({ children }) {
   const refreshProfile = useCallback(async () => {
     setLoading(true);
     try {
+      const existingToken = localStorage.getItem('sl_auth_token');
+      if (existingToken) {
+        const synced = await syncWithBackendOrSession(null);
+        if (synced) return synced;
+      }
       if (hasNeonAuthConfigured && authClient) {
         const { data: sessionData } = await authClient.getSession();
         if (sessionData?.user) {
@@ -84,26 +89,34 @@ export function AuthProvider({ children }) {
   const login = async (email, password) => {
     // 1. Try Neon Managed Better Auth sign-in first when configured
     if (hasNeonAuthConfigured && authClient) {
-      const { data, error } = await authClient.signIn.email({ email, password });
-      if (!error && data?.user) {
-        try {
-          const { data: tokenData } = await authClient.token();
-          const jwt = tokenData?.token || data?.token;
-          if (jwt) {
-            localStorage.setItem('sl_auth_token', jwt);
+      try {
+        const { data, error } = await authClient.signIn.email({ email, password });
+        if (!error && data?.user) {
+          try {
+            const { data: tokenData } = await authClient.token();
+            const jwt = tokenData?.token || data?.token;
+            if (jwt) {
+              localStorage.setItem('sl_auth_token', jwt);
+            }
+          } catch {
+            // Continue with Neon Auth session even if token extraction fails
           }
-        } catch {
-          // Continue with Neon Auth session even if token extraction fails
+          return await syncWithBackendOrSession(data.user);
         }
-        return await syncWithBackendOrSession(data.user);
-      }
-      // If user is a local/seeded Admin/Staff account (e.g. admin@slitsolutions.in), allow backend JWT fallback when enabled
-      if (import.meta.env.VITE_ENABLE_DEV_AUTH === 'false') {
-        throw new Error(error?.message || 'Invalid email or password.');
+        if (import.meta.env.VITE_ENABLE_DEV_AUTH === 'false') {
+          throw new Error(error?.message || 'Invalid email or password.');
+        }
+      } catch (neonErr) {
+        if (import.meta.env.VITE_ENABLE_DEV_AUTH === 'false') {
+          throw neonErr;
+        }
       }
     }
 
     // 2. Backend JWT auth (Admin / Staff / local accounts)
+    if (hasNeonAuthConfigured && authClient) {
+      await authClient.signOut().catch(() => {});
+    }
     const res = await api.post('/auth/login', { email, password });
     const loginPayload = res?.data?.data;
     if (!loginPayload?.token || !loginPayload?.user) {
