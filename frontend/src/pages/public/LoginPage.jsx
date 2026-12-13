@@ -21,6 +21,7 @@ export default function LoginPage() {
     academic_year: '2025-2026',
   });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const redirectForRole = (role) => {
@@ -32,6 +33,7 @@ export default function LoginPage() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setSubmitting(true);
     try {
       const user = await login(email, password);
@@ -50,12 +52,19 @@ export default function LoginPage() {
   const handleRegister = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setSubmitting(true);
     try {
-      const user = await registerStudent(regForm);
-      redirectForRole(user.role);
+      const result = await registerStudent(regForm);
+      if (result?.emailVerificationRequired && !result?.user) {
+        setNotice('Account created! Please check your email for a verification link.');
+        return;
+      }
+      if (result?.user) {
+        redirectForRole(result.user.role);
+      }
     } catch (err) {
-      setError(err.response?.data?.message || 'Registration failed.');
+      setError(err.response?.data?.message || err.message || 'Registration failed.');
     } finally {
       setSubmitting(false);
     }
@@ -78,6 +87,7 @@ export default function LoginPage() {
                   onClick={() => {
                     setMode('login');
                     setError('');
+                    setNotice('');
                   }}
                 >
                   Login to Portal
@@ -90,9 +100,10 @@ export default function LoginPage() {
                   onClick={() => {
                     setMode('register');
                     setError('');
+                    setNotice('');
                   }}
                 >
-                  Student Registration
+                  Email Sign Up
                 </button>
               </li>
             </ul>
@@ -100,11 +111,12 @@ export default function LoginPage() {
             <div className="alert alert-info py-2 small mb-3">
               <strong>SL IT Solutions Portal:</strong>{' '}
               {hasLiveNeonAuth
-                ? 'Neon Auth JWKS Authentication Active'
-                : 'Secure JWT Role-Based Portal Login'}
+                ? 'Neon Managed Better Auth Active'
+                : 'Secure Role-Based Portal Authentication'}
             </div>
 
             {error && <div className="alert alert-danger py-2 small">{error}</div>}
+            {notice && <div className="alert alert-success py-2 small">{notice}</div>}
 
             {mode === 'login' ? (
               <form onSubmit={handleLogin}>
@@ -138,23 +150,13 @@ export default function LoginPage() {
               <form onSubmit={handleRegister}>
                 <div className="row g-2">
                   <div className="col-md-6">
-                    <label className="form-label">Student Full Name *</label>
+                    <label className="form-label">Full Name *</label>
                     <input
                       type="text"
                       className="form-control"
                       required
                       value={regForm.name}
                       onChange={(e) => setRegForm({ ...regForm, name: e.target.value })}
-                    />
-                  </div>
-                  <div className="col-md-6">
-                    <label className="form-label">Roll Number *</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      required
-                      value={regForm.roll_number}
-                      onChange={(e) => setRegForm({ ...regForm, roll_number: e.target.value })}
                     />
                   </div>
                   <div className="col-md-6">
@@ -179,48 +181,68 @@ export default function LoginPage() {
                     />
                   </div>
                   <div className="col-md-6">
-                    <label className="form-label">College Name *</label>
+                    <label className="form-label">
+                      Roll Number {!hasLiveNeonAuth && '*'}
+                    </label>
                     <input
                       type="text"
                       className="form-control"
-                      required
+                      required={!hasLiveNeonAuth}
+                      value={regForm.roll_number}
+                      onChange={(e) => setRegForm({ ...regForm, roll_number: e.target.value })}
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label">
+                      College Name {!hasLiveNeonAuth && '*'}
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      required={!hasLiveNeonAuth}
                       value={regForm.college_name}
                       onChange={(e) => setRegForm({ ...regForm, college_name: e.target.value })}
                     />
                   </div>
                   <div className="col-md-6">
-                    <label className="form-label">Department *</label>
+                    <label className="form-label">
+                      Department {!hasLiveNeonAuth && '*'}
+                    </label>
                     <input
                       type="text"
                       className="form-control"
-                      required
+                      required={!hasLiveNeonAuth}
                       value={regForm.department_name}
                       onChange={(e) => setRegForm({ ...regForm, department_name: e.target.value })}
                     />
                   </div>
                   <div className="col-md-8">
-                    <label className="form-label">University Name *</label>
+                    <label className="form-label">
+                      University Name {!hasLiveNeonAuth && '*'}
+                    </label>
                     <input
                       type="text"
                       className="form-control"
-                      required
+                      required={!hasLiveNeonAuth}
                       value={regForm.university_name}
                       onChange={(e) => setRegForm({ ...regForm, university_name: e.target.value })}
                     />
                   </div>
                   <div className="col-md-4">
-                    <label className="form-label">Academic Year *</label>
+                    <label className="form-label">
+                      Academic Year {!hasLiveNeonAuth && '*'}
+                    </label>
                     <input
                       type="text"
                       className="form-control"
-                      required
+                      required={!hasLiveNeonAuth}
                       value={regForm.academic_year}
                       onChange={(e) => setRegForm({ ...regForm, academic_year: e.target.value })}
                     />
                   </div>
                 </div>
                 <button type="submit" className="btn btn-primary w-100 mt-3" disabled={submitting}>
-                  {submitting ? 'Creating Account...' : 'Register as Student'}
+                  {submitting ? 'Creating Account...' : 'Sign Up with Email'}
                 </button>
               </form>
             )}

@@ -28,3 +28,5 @@ backend/storage/app/private/*
 backend/storage/logs/*.log
 backend/.phpunit.cache/
 backend/.phpunit.result.cache
+.neon
+node_modules/
